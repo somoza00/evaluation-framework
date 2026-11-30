@@ -145,8 +145,9 @@ não alteram o comportamento em tempo de execução.
 ## Checklist de produção
 
 🔴 **Blocking**
-- [ ] Rodar `alembic upgrade head` no entrypoint do container em produção
-      (com `APP_ENV=production` o `create_all` de dev fica desligado — ver `main.py`)
+- [x] `alembic upgrade head` no entrypoint do container (`backend/entrypoint.sh`,
+      antes do `exec uvicorn`) — em produção o `create_all` de dev fica
+      desligado (`APP_ENV=production`, ver `main.py`)
 - [x] Migration de índices/unique constraint criada (`migrations/versions/20260815_*`)
 - [x] `API_KEY` obrigatória em produção — o processo recusa subir sem ela
       (`APP_ENV=production` + `Settings`, fail-closed)
@@ -175,19 +176,25 @@ não alteram o comportamento em tempo de execução.
 - [x] Imagens Docker pinadas por digest + container roda non-root + CI
       builda e escaneia (Trivy) as imagens
 - [x] `pip-audit` no CI + Dependabot (pip/npm/docker/actions)
-- [ ] Fila/worker de verdade (ex: arq) — hoje ainda é `BackgroundTasks`
-      in-process; a run não sobrevive a um `docker restart` (mas os
-      resultados já persistidos, sim — commit é por sample)
-- [ ] Rate limit compartilhado (Redis) — o atual é em memória por processo:
-      reinicia com o processo e não é compartilhado entre workers/réplicas.
-      Só vale a pena quando o deploy real tiver mais de 1 worker.
+- [x] Rede de segurança para run `PENDING` (worker durável,
+      `app/services/worker.py` + `run_worker_loop` no startup): a run que ficou
+      pendente por dispatch perdido/restart é reivindicada e executada
+- [ ] Fila de verdade (arq/Celery) com broker: o worker roda no próprio processo
+      (`asyncio`), então run interrompida em `RUNNING` ainda vira `FAILED` em
+      vez de ser retomada (os resultados já commitados por sample se mantêm)
+- [x] Rate limit compartilhado via Redis (`REDIS_URL`, opt-in): contadores
+      somados entre workers/réplicas; sem Redis (ou se ele cair) cai no
+      limiter em memória por processo
 
 🟢 **Nice-to-have**
-- [ ] Métricas Prometheus + tracing (OTel) + alertas
+- [x] Métricas Prometheus em `GET /metrics` (sem auth, só agregados: runs
+      terminadas por status, resultados persistidos, duração)
+- [ ] Tracing (OTel) e alertas em cima dessas métricas (ex.: Grafana/Alertmanager)
 - [ ] Build estático do frontend (nginx) em vez do vite dev server no container
 - [ ] `ON DELETE CASCADE` + estratégia de backup do Postgres
 - [ ] Testes de frontend + eslint
-- [ ] CD (build/push de imagem no main)
+- [x] CD (`.github/workflows/cd.yml`): deploy disparado pelo CI verde na main
+      (`workflow_run`), serializado por `concurrency` (um deploy por vez)
 - [ ] Lockfile de dependências Python (pip-tools/uv) — hoje `pyproject.toml`
       usa ranges (`>=`); build não é 100% reprodutível
 - [ ] Autenticação de usuário de verdade (sessão/cookie) em vez de uma
