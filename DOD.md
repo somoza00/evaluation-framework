@@ -43,7 +43,9 @@ e/ou LLM via myown-llm-gateway) e comparação de resultados.
       se ele cair), cai no limiter em memória por processo.
 
 🟢 **Nice-to-have**
-- [ ] Métricas Prometheus + tracing (OTel) + alertas.
+- [x] Métricas Prometheus em `GET /metrics` (agregados do runner: runs por
+      status, resultados persistidos, duração).
+- [ ] Tracing (OTel) e alertas sobre essas métricas.
 - [ ] Build estático do frontend (nginx) em vez do vite dev server.
 - [ ] Lockfile Python reprodutível (uv/pip-tools).
 - [ ] Testes de frontend + eslint; autenticação de usuário de verdade.
