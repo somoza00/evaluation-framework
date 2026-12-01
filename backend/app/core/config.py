@@ -1,6 +1,7 @@
 """Configuração central da aplicação via pydantic-settings."""
 
 import json
+import math
 from typing import Annotated, Any
 
 from pydantic import field_validator, model_validator
@@ -103,6 +104,32 @@ class Settings(BaseSettings):
         """`API_KEY=` vazio no .env deve significar "auth desabilitada", não
         uma chave literal de string vazia (que bloquearia toda a API)."""
         return value or None
+
+    @field_validator("ORPHAN_SWEEP_INTERVAL_SECONDS", "RUN_WORKER_POLL_SECONDS")
+    @classmethod
+    def _positive_loop_interval(cls, value: float) -> float:
+        """Intervalo dos loops de background precisa ser finito e > 0.
+
+        `orphan_sweep_loop` e `run_worker_loop` fazem `await asyncio.sleep(intervalo)`
+        a cada volta e, em cada volta, tocam o banco (o sweep roda um UPDATE nas
+        runs órfãs; o worker faz SELECT das PENDING). Com 0 ou negativo o
+        `asyncio.sleep` retorna na hora e o loop passa a girar o mais rápido que
+        a CPU deixar: um `.env` com `RUN_WORKER_POLL_SECONDS=0` — ou
+        `ORPHAN_SWEEP_INTERVAL_SECONDS=` convertido de forma inesperada — virava
+        milhares de queries por segundo contra o Postgres, ou seja, um DoS no
+        próprio banco causado por configuração, sem nenhum erro aparecendo.
+
+        `nan` também passa por `value <= 0` (comparação com nan é sempre False),
+        então o teste é `isfinite`. Falhar no boot (SettingsError com o nome da
+        variável) é melhor que aceitar o valor e martelar o banco em silêncio —
+        o mesmo tratamento que os stacks irmãos dão aos timeouts de Redis/agente.
+        """
+        if not math.isfinite(value) or value <= 0:
+            raise ValueError(
+                "os intervalos dos loops de background (ORPHAN_SWEEP_INTERVAL_SECONDS, "
+                "RUN_WORKER_POLL_SECONDS) precisam ser finitos e maiores que zero"
+            )
+        return value
 
     @model_validator(mode="after")
     def _api_key_required_in_production(self) -> "Settings":

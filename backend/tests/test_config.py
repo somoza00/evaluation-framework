@@ -72,3 +72,41 @@ def test_cors_origins_vazio_vira_lista_vazia(monkeypatch: pytest.MonkeyPatch) ->
     settings = Settings(**_BASE_KWARGS)  # type: ignore[arg-type]
 
     assert settings.CORS_ORIGINS == []
+
+
+# --- Intervalos dos loops de background: zero/negativo/nan falham no boot ---
+#
+# `orphan_sweep_loop` e `run_worker_loop` fazem `asyncio.sleep(intervalo)` e, a
+# cada volta, tocam o banco. Com 0/negativo o sleep retorna na hora e o loop
+# gira na velocidade da CPU (UPDATE/SELECT em série) — DoS no próprio Postgres
+# causado por configuração, sem nenhum erro visível.
+
+@pytest.mark.parametrize("campo", ["ORPHAN_SWEEP_INTERVAL_SECONDS", "RUN_WORKER_POLL_SECONDS"])
+@pytest.mark.parametrize("valor", [0, -1, -0.5])
+def test_intervalo_de_loop_nao_positivo_falha(campo: str, valor: float) -> None:
+    """0/negativo não pode virar loop apertado: falha na instanciação."""
+    with pytest.raises(ValidationError, match=campo):
+        Settings(**{**_BASE_KWARGS, campo: valor})  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("campo", ["ORPHAN_SWEEP_INTERVAL_SECONDS", "RUN_WORKER_POLL_SECONDS"])
+@pytest.mark.parametrize("valor", ["inf", "nan"])
+def test_intervalo_de_loop_nao_finito_falha(campo: str, valor: str) -> None:
+    """`nan`/`inf` (nan passa por `<= 0`) também são recusados no boot."""
+    with pytest.raises(ValidationError, match=campo):
+        Settings(**{**_BASE_KWARGS, campo: valor})  # type: ignore[arg-type]
+
+
+def test_intervalos_de_loop_validos_continuam_aceitos() -> None:
+    """Valores válidos (os defaults e um intervalo curto) seguem funcionando."""
+    default = Settings(**_BASE_KWARGS)  # type: ignore[arg-type]
+    assert default.RUN_WORKER_POLL_SECONDS == 10
+    assert default.ORPHAN_SWEEP_INTERVAL_SECONDS == 60
+
+    curto = Settings(
+        RUN_WORKER_POLL_SECONDS=0.5,
+        ORPHAN_SWEEP_INTERVAL_SECONDS=2.5,
+        **_BASE_KWARGS,  # type: ignore[arg-type]
+    )
+    assert curto.RUN_WORKER_POLL_SECONDS == 0.5
+    assert curto.ORPHAN_SWEEP_INTERVAL_SECONDS == 2.5
