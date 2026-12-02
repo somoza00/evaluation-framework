@@ -138,7 +138,7 @@ O repo tem um `Makefile` que espelha o CI: `make config` (valida o compose), `ma
 Melhorias de robustez/ops aplicadas: container **non-root** (backend e
 frontend), **healthchecks** de backend (`/health` checando banco) e frontend
 (via node), `restart: unless-stopped` nos serviços, **Dependabot** (pip/npm/
-docker/actions), **`Makefile`** (config/venv/lint/test/frontend-build) e
+docker/docker-compose/actions), **`Makefile`** (config/venv/lint/test/frontend-build) e
 normalização LF (`.gitattributes`). Referência às mudanças de configuração —
 não alteram o comportamento em tempo de execução.
 
@@ -175,7 +175,7 @@ não alteram o comportamento em tempo de execução.
 - [x] `/docs`, `/redoc`, `/openapi.json` desabilitados em produção
 - [x] Imagens Docker pinadas por digest + container roda non-root + CI
       builda e escaneia (Trivy) as imagens
-- [x] `pip-audit` no CI + Dependabot (pip/npm/docker/actions)
+- [x] `pip-audit` no CI + Dependabot (pip/npm/docker/docker-compose/actions)
 - [x] Rede de segurança para run `PENDING` (worker durável,
       `app/services/worker.py` + `run_worker_loop` no startup): a run que ficou
       pendente por dispatch perdido/restart é reivindicada e executada
