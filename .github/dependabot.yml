@@ -29,6 +29,19 @@ updates:
       - dependency-name: "node"
         update-types: ["version-update:semver-major"]
 
+  # O `docker-compose.yml` da RAIZ também referencia uma imagem
+  # (`postgres:16`, pinada por digest) e nenhum bloco acima a cobre: `docker` em
+  # `/backend` e `/frontend` olha só o Dockerfile de cada diretório. Pinar por
+  # digest tem um custo: o digest congela o patch exato, então sem um PR
+  # automático o patch de segurança da imagem base nunca chega — o alerta de CVE
+  # do Postgres ficava sem caminho de correção. `docker-compose` é um
+  # ecossistema próprio (o valor `docker` lê Dockerfile, não compose); é o mesmo
+  # bloco que o study-memory-agent já declara para a raiz dele.
+  - package-ecosystem: "docker-compose"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
