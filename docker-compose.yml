@@ -4,7 +4,7 @@ services:
     # restart explícito, um container que cai deixa o stack parado.
     restart: unless-stopped
     # Pinado por digest (não "postgres:16" flutuante) — ver .github/dependabot.yml.
-    image: postgres:16@sha256:11a9d238fbb48bab14599c57e41123254452b1a2d93c6c8595bce96f346bd082
+    image: postgres:19@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
     environment:
       POSTGRES_USER: eval
       POSTGRES_PASSWORD: eval
