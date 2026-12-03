@@ -17,6 +17,16 @@ on:
 permissions:
   contents: read
 
+# Concorrência: um push novo no MESMO PR cancela o run anterior daquele grupo.
+# Sem isto, cada update de PR disparava de novo a matriz inteira (4 Pythons +
+# frontend + build das duas imagens + Trivy + audit + migrations) enquanto o run
+# antigo seguia até o fim — minutos de runner validando um commit que já não é o
+# HEAD da branch. Restrito a `pull_request` de propósito: um run em `main` nunca
+# é cancelado no meio (mesmo grupo do CI do myown-llm-gateway).
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   compose-config:
     # O caminho documentado de subir o stack é `docker compose up`, mas nenhum
@@ -27,6 +37,11 @@ jobs:
     # apareciam na máquina do usuário. O repo irmão study-memory-agent já roda
     # este job; aqui o alvo `make config` existia, mas nada o executava.
     runs-on: ubuntu-latest
+    # Teto de cada job: o default do GitHub é 6h. Sem teto explícito, um
+    # `docker compose config`/`npm ci` travado em rede (registry ou PyPI que
+    # aceita a conexão e não responde) segura o runner — e o PR — por horas,
+    # quando o job saudável termina em poucos minutos.
+    timeout-minutes: 10
     env:
       # Não existe .env no runner e o compose exige a variável (`${VAR:?}`).
       # Valor de teste: o job valida a interpolação, não sobe nada.
@@ -38,6 +53,9 @@ jobs:
 
   backend:
     runs-on: ubuntu-latest
+    # 4 versões de Python, cada uma instalando deps + pytest: o job saudável
+    # roda em poucos minutos.
+    timeout-minutes: 20
     strategy:
       matrix:
         python-version: ["3.11", "3.12", "3.13", "3.14"]
@@ -67,6 +85,8 @@ jobs:
 
   frontend:
     runs-on: ubuntu-latest
+    # `npm ci` + build do vite (tsc incluído): mais caro que os jobs Python.
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: frontend
@@ -86,6 +106,8 @@ jobs:
     # ordem errada de COPY/RUN) só é descoberto rodando `docker compose up`
     # manualmente — já aconteceu uma vez.
     runs-on: ubuntu-latest
+    # Build completo das duas imagens + Trivy.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - name: Build backend image
@@ -112,6 +134,7 @@ jobs:
     # do Trivy (que olha a imagem), isso é acionável na hora (só editar o
     # range no pyproject.toml), então aqui sim quebra o build.
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     defaults:
       run:
         working-directory: backend
@@ -136,6 +159,7 @@ jobs:
     # fora do ar. Aqui as migrations são aplicadas E desfeitas contra um Postgres
     # real: elas usam JSONB, então SQLite (usado no job de testes) não serve.
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     defaults:
       run:
         working-directory: backend
