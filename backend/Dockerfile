@@ -1,6 +1,20 @@
 # Pinado por digest (não por tag flutuante como "3.11-slim") — Dependabot
 # mantém isso atualizado automaticamente (ver .github/dependabot.yml).
 FROM python:3.14-slim@sha256:cad9a2c871761c413caa6fdd6441c783451e740a48aaeba60ae62a8b53525ef6
+
+# PYTHONUNBUFFERED: sem isto o stdout do processo é bufferizado por bloco
+# quando não é um TTY — que é exatamente o caso no Docker e no Cloud Run. O
+# efeito aparece no pior momento: o traceback de um crash e os `logger.error`
+# (inclusive o do /health, primeiro sinal de banco fora, e o do runner) chegavam
+# ao log do serviço atrasados ou não chegavam, então diagnosticar em produção
+# dependia de reproduzir localmente.
+# PYTHONDONTWRITEBYTECODE: não grava .pyc solto na imagem (o app roda a partir
+# do pacote instalado); bytecode extra só engorda o layer.
+# São os mesmos dois ENV que os backends irmãos já definem (myown-llm-gateway,
+# study-memory-agent).
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+
 WORKDIR /app
 COPY pyproject.toml .
 COPY app/ app/
