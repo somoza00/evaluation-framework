@@ -8,8 +8,8 @@ Framework para avaliar modelos LLM: upload de datasets, execução de avaliaçõ
 
 ## Stack
 
-- **Backend**: Python 3.11, FastAPI, SQLAlchemy 2.0 (async), Alembic, PostgreSQL 16
-- **Frontend**: React 18, TypeScript, Vite, Recharts (fetch nativo, sem axios)
+- **Backend**: Python 3.11+ (`requires-python`), FastAPI, SQLAlchemy 2.0 (async), Alembic, PostgreSQL 16 — a imagem roda 3.14 e o CI cobre 3.11–3.14
+- **Frontend**: React 19, TypeScript, Vite, Recharts (fetch nativo, sem axios)
 - **Judge LLM**: myown-llm-gateway (OpenAI-compatible) na porta 8000
 
 ## Estrutura
@@ -25,7 +25,7 @@ evaluation-framework/
 │   │   └── main.py     # entrypoint FastAPI
 │   ├── migrations/     # Alembic (env.py async)
 │   └── tests/
-├── frontend/           # React 18 + Vite + TS
+├── frontend/           # React 19 + Vite + TS
 │   └── src/
 │       ├── components/ # DatasetUpload, RunEvaluation, ResultsTable, ModelComparison
 │       └── pages/      # Datasets, Evaluations, Results
@@ -132,7 +132,7 @@ formato de scrape do Prometheus, os contadores que o runner incrementa —
 - `evaluation_results`: id, run_id, sample_id, actual_output, scores, judge_reasoning, metadata (jsonb)
 
 ## Desenvolvimento (Makefile)
-O repo tem um `Makefile` que espelha o CI: `make config` (valida o compose), `make venv` (cria o `.venv` do backend), `make lint` (ruff+mypy), `make test` (ruff+mypy+pytest, já injeta o env mínimo que o `Settings` exige), `make migrate-smoke` (aplica e desfaz as migrations num Postgres descartável, como o job `migrations` do CI) e `make frontend-build` (npm ci + build).
+O repo tem um `Makefile` que espelha o CI: `make config` (valida o compose), `make venv` (cria o `.venv` do backend), `make lint` (ruff+mypy), `make test` (ruff+mypy+pytest, já injeta o env mínimo que o `Settings` exige), `make audit` (pip-audit, igual ao job `dependency-audit`), `make frontend-build` (npm ci + build), `make docker-build` (as duas imagens com as tags do CI) e `make migrate-smoke` (aplica e desfaz as migrations num Postgres descartável, como o job `migrations` do CI). `make ci` encadeia os jobs que rodam sem serviço externo (config, test, frontend-build, audit, docker-build); `make scan` (Trivy) e `make migrate-smoke` (precisa do `docker compose up -d db`) ficam de fora e rodam à parte.
 
 ## Manutenção recente
 Melhorias de robustez/ops aplicadas: container **non-root** (backend e
