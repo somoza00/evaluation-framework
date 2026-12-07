@@ -133,8 +133,17 @@ class EvaluationRunner:
             finally:
                 # Numa falha estrutural ninguém vai persistir o resultado das
                 # samples ainda em voo: cancela para não ficar chamando modelo.
+                # O `gather` ESPERA o encerramento de cada task: `cancel()` só
+                # entrega o `CancelledError` no próximo `await` da task, então
+                # sem ele `run()` retornava com chamadas ao provedor ainda em
+                # voo — e `_run_claimed` fechava o `httpx.AsyncClient` em
+                # `runner.close()` embaixo delas, transformando o erro real num
+                # "Cannot send a request, as the client has been closed" na task
+                # descartada.
                 for task in pending:
                     task.cancel()
+                if pending:
+                    await asyncio.gather(*pending, return_exceptions=True)
 
             run.status = RunStatus.DONE
             run.finished_at = utcnow_naive()
