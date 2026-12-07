@@ -313,6 +313,57 @@ async def test_judge_falls_back_to_model_key_when_unset() -> None:
 
 
 
+async def test_run_awaits_in_flight_samples_before_propagating_failure(
+    db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Antes de `run()` levantar, as samples em voo são canceladas E esperadas.
+
+    `task.cancel()` só entrega o `CancelledError` no próximo `await` da task: sem
+    esperar, `run()` retornava com a chamada ao provedor ainda em voo e
+    `runner.close()` fechava o `httpx.AsyncClient` embaixo dela ("Cannot send a
+    request, as the client has been closed" na task descartada, mascarando o
+    erro real).
+    """
+    import asyncio
+
+    run = await _make_run(db_session, JudgeType.DETERMINISTIC, n_samples=2)
+    runner = EvaluationRunner(db_session, settings)
+    slow_started = asyncio.Event()
+    gathered_in_flight: list[bool] = []
+    real_gather = asyncio.gather
+
+    def spy_gather(*aws: object, **kwargs: object) -> object:
+        """Registra se as tasks ainda estavam em voo no momento do `gather`."""
+        tasks = [task for task in aws if isinstance(task, asyncio.Future)]
+        gathered_in_flight.extend(task.done() for task in tasks)
+        return real_gather(*aws, **kwargs)  # type: ignore[arg-type]
+
+    async def fake_call(model: str, prompt: str) -> str:
+        if prompt == "pergunta 1":
+            slow_started.set()
+            # Nunca resolve: fica "em voo" até ser cancelada. (Não usar
+            # `asyncio.sleep`: a fixture `no_sleep` desta suite troca
+            # `asyncio.sleep` por um no-op e a task terminaria antes.)
+            await asyncio.Future()
+        # A outra sample falha estruturalmente, mas só depois que a lenta começou.
+        await slow_started.wait()
+        raise RuntimeError("falha estrutural com sample em voo")
+
+    monkeypatch.setattr(runner, "_call_model", fake_call)
+    monkeypatch.setattr(asyncio, "gather", spy_gather)
+    try:
+        with pytest.raises(RuntimeError):
+            await runner.run(run.id)
+    finally:
+        await runner.close()
+
+    await db_session.refresh(run)
+    assert run.status == RunStatus.FAILED
+    # O runner ESPEROU a task cancelada: ela chegou ao `gather` ainda viva — sem
+    # o `gather` o `run()` saía daqui com a chamada ao modelo em voo.
+    assert gathered_in_flight == [False]
+
+
 async def test_run_persiste_resultados_parciais_quando_falha_no_meio(
     db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
