@@ -1,8 +1,27 @@
+# Teto de log por container. O driver `json-file` do Docker (o default) não
+# rotaciona NADA: cada container acumula o stdout inteiro em
+# /var/lib/docker/containers/<id>/<id>-json.log até o disco encher. Aqui isso
+# não é hipótese: o stack foi feito para ficar de pé 24/7 (`restart:
+# unless-stopped`), o backend grava linha de acesso + os eventos do runner/judge
+# por requisição, o Vite do frontend escreve cada rebuild/HMR, e o Postgres loga.
+# Um disco cheio não derruba só este stack: o dockerd para de gravar e TODO
+# container da máquina começa a falhar. Com o teto, o pior caso por serviço são
+# 3 arquivos de 10MB (30MB) em vez de crescimento sem limite; `docker compose
+# logs` continua mostrando as últimas linhas, e o que se perde é o histórico
+# antigo — justamente o que ninguém lê. É o mesmo bloco que o stack irmão
+# myown-llm-gateway usa no compose dele.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   db:
     # Sobe sozinho depois de um crash ou reboot do Docker (produção): sem
     # restart explícito, um container que cai deixa o stack parado.
     restart: unless-stopped
+    logging: *default-logging
     # Pinado por digest (não "postgres:16" flutuante) — ver .github/dependabot.yml.
     image: postgres:16@sha256:11a9d238fbb48bab14599c57e41123254452b1a2d93c6c8595bce96f346bd082
     environment:
@@ -37,6 +56,7 @@ services:
 
   backend:
     restart: unless-stopped
+    logging: *default-logging
     build: ./backend
     env_file:
       # Obrigatório no compose 2.24+; sobe com defaults se o .env não existir.
@@ -86,6 +106,7 @@ services:
 
   frontend:
     restart: unless-stopped
+    logging: *default-logging
     build: ./frontend
     env_file:
       - path: .env
