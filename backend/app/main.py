@@ -110,6 +110,26 @@ async def metrics() -> Response:
     return Response(content=generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
 
+# Teto do `SELECT 1` do `/health`. O engine é criado sem `connect_timeout`, e um
+# Postgres que aceita a conexão TCP e depois não responde (conexão meio-aberta
+# depois de troca de rede/VPN, host suspenso, NAT expirando sessão ociosa, disco
+# cheio com o backend travado) deixa `connect()`/`execute()` pendurados — não
+# falham, não respondem. Sem teto, cada probe do orquestrador (healthcheck do
+# Dockerfile/compose, liveness do Cloud Run) ficava presa segurando uma conexão
+# do pool; com o pool cheio (5 + 10 de overflow) a API inteira para de atender,
+# inclusive as rotas que não têm nada a ver com saúde. Com o teto, o caso vira
+# 503 "banco indisponível" em segundos e o pool se recupera quando o banco
+# voltar. É o mesmo remédio do `/health/ready` do myown-llm-gateway
+# (DB_HEALTHCHECK_TIMEOUT_SECONDS).
+HEALTHCHECK_DB_TIMEOUT_SECONDS = 2.0
+
+
+async def _probe_database() -> None:
+    """Abre uma conexão e roda a query trivial usada pelo `/health`."""
+    async with engine.connect() as conn:
+        await conn.execute(text("SELECT 1"))
+
+
 @app.get("/health")
 async def health() -> dict[str, str]:
     """Health check real: falha (503) se o banco não responder.
@@ -118,10 +138,20 @@ async def health() -> dict[str, str]:
     morto ainda passava no healthcheck do orquestrador. O detalhe da
     exceção vai só pro log em produção — devolver o texto cru pra um
     prober anônimo vaza detalhe interno (driver, host) sem necessidade.
+
+    O probe é limitado por `HEALTHCHECK_DB_TIMEOUT_SECONDS`: banco que não
+    responde conta como indisponível (503) em vez de pendurar a rota.
     """
     try:
-        async with engine.connect() as conn:
-            await conn.execute(text("SELECT 1"))
+        await asyncio.wait_for(_probe_database(), HEALTHCHECK_DB_TIMEOUT_SECONDS)
+    except TimeoutError as exc:
+        logger.error("health check timed out after %.1fs", HEALTHCHECK_DB_TIMEOUT_SECONDS)
+        detail = (
+            "banco indisponível"
+            if _is_production
+            else f"banco indisponível: sem resposta em {HEALTHCHECK_DB_TIMEOUT_SECONDS:.0f}s"
+        )
+        raise HTTPException(status_code=503, detail=detail) from exc
     except Exception as exc:
         logger.error("health check failed: %s", exc)
         detail = "banco indisponível" if _is_production else f"banco indisponível: {exc}"
