@@ -23,6 +23,16 @@ concurrency:
   group: cd-main
   cancel-in-progress: false
 
+# Teto de tempo por job (o CI já tem um em cada job — ver ci.yml). Aqui o
+# problema é pior por causa do `concurrency: cd-main` acima: com o grupo
+# serializado e `cancel-in-progress: false`, um job pendurado não atrasa só o
+# deploy dele — ele SEGURA A FILA. O default do GitHub para um job sem
+# `timeout-minutes` é 360 min (6h), então um `deploy-cloudrun` que ficasse
+# esperando, um `wrangler` travado ou um `npm ci` que não resolve travariam
+# todos os merges seguintes na main por horas, sem nenhum vermelho óbvio (o
+# job simplesmente aparece "em andamento"). Os valores abaixo são 3-5x o tempo
+# normal de cada job (o smoke do backend já tem ~150s de tolerância própria
+# para o cold start do Neon; o build da imagem é o passo mais caro).
 jobs:
   preflight:
     # O deploy só existe se as credenciais de GCP/Cloudflare estiverem
@@ -38,6 +48,7 @@ jobs:
     # run; com ela, o caminho executado é exatamente o de antes.
     if: github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       contents: read
     outputs:
@@ -103,6 +114,7 @@ jobs:
     needs: preflight
     if: github.event.workflow_run.conclusion == 'success' && needs.preflight.outputs.enabled == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     permissions:
       contents: read
       id-token: write # necessário pro Workload Identity Federation (sem chave JSON estática)
@@ -200,6 +212,7 @@ jobs:
     # pro nada.
     if: github.event.workflow_run.conclusion == 'success' && needs.deploy-backend.result == 'success'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
     defaults:
