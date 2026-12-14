@@ -19,6 +19,13 @@ on:
 # `cancel-in-progress: false` de propósito: cancelar um deploy no meio (Cloud
 # Run atualizando / Pages publicando) deixa o ambiente num estado ambíguo;
 # esperar na fila é o comportamento seguro.
+
+# Actions de terceiro referenciadas por SHA de COMMIT, não por tag móvel — mesmo
+# motivo documentado no topo do ci.yml. Aqui `google-github-actions/auth`,
+# `google-github-actions/deploy-cloudrun` e `cloudflare/wrangler-action` já
+# eram pinadas assim; `actions/checkout` e `actions/setup-node` não eram, e são
+# as que rodam ANTES de qualquer outra coisa neste workflow.
+
 concurrency:
   group: cd-main
   cancel-in-progress: false
@@ -121,7 +128,7 @@ jobs:
     outputs:
       url: ${{ steps.deploy.outputs.url }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
       - id: auth
@@ -219,10 +226,10 @@ jobs:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
       - name: Install dependencies
