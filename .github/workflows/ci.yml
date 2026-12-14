@@ -17,6 +17,18 @@ on:
 permissions:
   contents: read
 
+# Actions de terceiro referenciadas por SHA de COMMIT, não por tag móvel
+# (`@v4`): uma tag pode ser reapontada pelo mantenedor — ou por quem
+# comprometer a conta dele — e o workflow passa a executar outro código sem
+# nenhum diff neste repositório, com o token deste job na mão. Os blocos
+# `permissions: contents: read` acima limitam o dano, mas não impedem o código
+# estranho de rodar; o pin impede. Aqui as actions menos triviais
+# (`aquasecurity/trivy-action`, `google-github-actions/*`,
+# `cloudflare/wrangler-action`) já eram pinadas assim — faltavam justamente as
+# mais usadas (`actions/checkout`, `actions/setup-python`, `actions/setup-node`).
+# O comentário `# vX.Y.Z` não é decorativo: é o que o Dependabot lê para
+# continuar abrindo PR de atualização; sem ele o pin congela para sempre.
+
 # Concorrência: um push novo no MESMO PR cancela o run anterior daquele grupo.
 # Sem isto, cada update de PR disparava de novo a matriz inteira (4 Pythons +
 # frontend + build das duas imagens + Trivy + audit + migrations) enquanto o run
@@ -47,7 +59,7 @@ jobs:
       # Valor de teste: o job valida a interpolação, não sobe nada.
       GATEWAY_API_KEY: ci-test-key
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Validate docker-compose
         run: docker compose config -q
 
@@ -63,8 +75,8 @@ jobs:
       run:
         working-directory: backend
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python-version }}
       - name: Install dependencies
@@ -91,8 +103,8 @@ jobs:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           # vite 8 exige node ^20.19 || >=22.12; 24 é LTS atual — cobre com folga.
           node-version: 24
@@ -109,7 +121,7 @@ jobs:
     # Build completo das duas imagens + Trivy.
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Build backend image
         run: docker build -t eval-backend:ci ./backend
       - name: Build frontend image
@@ -139,8 +151,8 @@ jobs:
       run:
         working-directory: backend
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.11"
       - name: Install dependencies
@@ -185,8 +197,8 @@ jobs:
       GATEWAY_API_KEY: ci-test-key
       JUDGE_MODEL: deepseek/deepseek-chat
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.11"
       - name: Install dependencies
