@@ -22,4 +22,18 @@ COPY . .
 RUN chown -R node:node /app
 USER node
 EXPOSE 5174
+
+# Healthcheck na PRÓPRIA imagem, não só no `docker-compose.yml`: o backend já
+# declara o seu no Dockerfile, mas a imagem do frontend não tinha sonda nenhuma.
+# Quem roda o artefato fora do compose — `docker run`, Cloud Run/outro
+# orquestrador — ficava sem o que observar: `docker ps` mostrava "Up" mesmo com
+# o dev server do Vite quebrado (porta não escutando, processo em loop), então
+# a UI parecia no ar enquanto o backend, que depende de `service_healthy` no
+# compose, achava que estava tudo bem. É a mesma sonda que o compose já usa
+# (`node -e fetch('http://localhost:5174')`, sem depender de curl — a imagem
+# node-slim não traz curl) e a porta é a INTERNA (5174, fixa no CMD), nunca
+# ${EVAL_FRONTEND_PORT}. `node`/fetch global está disponível no node 24 da base.
+HEALTHCHECK --interval=15s --timeout=5s --start-period=20s --retries=5 \
+    CMD node -e "fetch('http://localhost:5174').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+
 CMD ["npm", "run", "dev", "--", "--host", "0.0.0.0"]
