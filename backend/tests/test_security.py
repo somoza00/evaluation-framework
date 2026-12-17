@@ -289,3 +289,36 @@ async def test_ascii_api_key_still_matches(
     response = await client.get("/v1/datasets", headers={"X-API-Key": "secret123"})
 
     assert response.status_code == 200
+
+
+async def test_shared_rate_limit_redis_client_has_socket_timeouts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Cliente Redis do limiter nasce COM timeout de socket.
+
+    Sem `socket_timeout`/`socket_connect_timeout`, um Redis que aceita a conexão
+    e não responde deixa o comando pendurado para sempre: o `except RedisError`
+    que faz o fallback para o limiter em memória nunca executa e toda rota /v1
+    fica presa (rate limit é dependência de todos os routers). O timeout é o que
+    transforma "Redis pendurado" em `RedisError` e devolve o 200/429.
+    """
+    captured: dict[str, object] = {}
+
+    def fake_from_url(url: str, **kwargs: object) -> object:
+        captured["url"] = url
+        captured.update(kwargs)
+        return object()
+
+    monkeypatch.setattr(settings, "REDIS_URL", "redis://localhost:6379/0")
+    monkeypatch.setattr(security_module, "_redis_client", None)
+    monkeypatch.setattr(security_module, "_redis_initialized", False)
+    monkeypatch.setattr(security_module.redis_async, "from_url", fake_from_url)
+
+    client = security_module._get_redis()
+
+    assert client is not None
+    assert captured["url"] == "redis://localhost:6379/0"
+    assert captured["socket_timeout"] == security_module._REDIS_SOCKET_TIMEOUT_SECONDS
+    assert captured["socket_connect_timeout"] == security_module._REDIS_CONNECT_TIMEOUT_SECONDS
+    assert 0 < float(captured["socket_timeout"]) <= 5  # type: ignore[arg-type]
+    assert 0 < float(captured["socket_connect_timeout"]) <= 5  # type: ignore[arg-type]

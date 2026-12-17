@@ -24,13 +24,31 @@ _redis_client: redis_async.Redis | None = None
 _redis_initialized = False
 
 
+# Teto de tempo de CADA comando ao Redis (leitura/resposta) e do handshake TCP.
+# O `from_url` acima é criado sem deadline nenhum: um Redis que aceita a conexão
+# e nunca responde (conexão meio-aberta depois de troca de rede/VPN, host
+# suspenso, NAT expirando a sessão ociosa) deixava o comando pendurado PARA
+# SEMPRE. O fallback documentado — "se o Redis cair, cai no limiter em memória"
+# — depende de a chamada LEVANTAR `RedisError`: sem timeout ela não levanta,
+# só não retorna, e TODA rota /v1 (auth/rate limit são dependências de todos os
+# routers) ficava presa esperando o Redis, sem 429 e sem resposta. Com o teto, o
+# caso vira `RedisError` em ~1s e o limiter local assume. É o mesmo remédio que
+# o cliente Redis do myown-llm-gateway já usa (REDIS_SOCKET_TIMEOUT_SECONDS).
+_REDIS_SOCKET_TIMEOUT_SECONDS = 1.0
+_REDIS_CONNECT_TIMEOUT_SECONDS = 1.0
+
+
 def _get_redis() -> redis_async.Redis | None:
     """Cliente Redis do rate limit compartilhado, ou None se REDIS_URL não estiver setada."""
     global _redis_client, _redis_initialized
     if not settings.REDIS_URL:
         return None
     if not _redis_initialized:
-        _redis_client = redis_async.from_url(settings.REDIS_URL)
+        _redis_client = redis_async.from_url(
+            settings.REDIS_URL,
+            socket_timeout=_REDIS_SOCKET_TIMEOUT_SECONDS,
+            socket_connect_timeout=_REDIS_CONNECT_TIMEOUT_SECONDS,
+        )
         _redis_initialized = True
     return _redis_client
 
