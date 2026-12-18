@@ -9,7 +9,8 @@ e/ou LLM via myown-llm-gateway) e comparação de resultados.
 
 ## 2. DoD por mudança (todo PR)
 - [ ] `make test` verde: `ruff check .` + `mypy app` + `pytest` (com as env
-      vars inline que o `Settings` exige).
+      vars inline que o `Settings` exige) e cobertura ≥ 90% (`pytest-cov`,
+      `--cov-fail-under=90` no `addopts` — vale no `make test` e no CI).
 - [ ] Mudança no frontend: `npm run build` (`tsc && vite build`) verde.
 - [ ] Comportamento novo/alterado tem teste, incluindo **caminho de erro**
       (ex.: judge LLM fora → `score_overall=None` + motivo, NUNCA `0.0`;
