@@ -26,6 +26,7 @@ dependencies = [
 [project.optional-dependencies]
 dev = [
     "pytest>=8.0",
+    "pytest-cov>=7.1.0,<8.0",
     "pytest-asyncio>=0.23",
     "httpx>=0.27",
     "aiosqlite>=0.20",
@@ -62,3 +63,11 @@ strict = true
 asyncio_mode = "auto"
 testpaths = ["tests"]
 pythonpath = ["."]
+# Piso de cobertura no backend, como nos repos irmaos (myown-llm-gateway 90%,
+# study-memory-agent 85%): sem ele, ruff/mypy/pytest passavam mesmo quando uma
+# mudanca deixava um modulo inteiro sem teste — a cobertura so aparecia para
+# quem rodasse `--cov` na mao. O numero fecha em 90% (medido: 94% com a suite
+# atual), com folga para nao virar gate falso; `--cov-report=term-missing` diz
+# na hora QUAIS linhas ficaram de fora. Vale tanto no `make test` quanto no job
+# `backend` do CI, que roda o mesmo `pytest`.
+addopts = "-q --cov=app --cov-report=term-missing --cov-fail-under=90"
