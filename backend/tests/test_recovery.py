@@ -181,6 +181,47 @@ async def test_lifespan_starts_and_cancels_orphan_sweep(monkeypatch: pytest.Monk
     assert cancelled == ["sweep"]
 
 
+async def test_lifespan_orphan_sweep_independente_do_worker(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RUN_WORKER_ENABLED=false desliga o worker, não o sweep periódico de órfãs.
+
+    Regressão: o sweep só era criado dentro do `if settings.RUN_WORKER_ENABLED`.
+    Com o worker desligado, uma run RUNNING interrompida (poupada no boot pela
+    janela de idade) nunca mais era revisitada e ficava RUNNING para sempre.
+    """
+    started: list[str] = []
+    cancelled: list[str] = []
+
+    async def _fake_sweep() -> None:
+        started.append("sweep")
+        try:
+            await asyncio.sleep(3600)
+        except asyncio.CancelledError:
+            cancelled.append("sweep")
+            raise
+
+    async def _fake_worker() -> None:
+        started.append("worker")
+        await asyncio.sleep(3600)
+
+    async def _noop_recover(_session: AsyncSession) -> None:
+        return None
+
+    monkeypatch.setattr(app_main, "orphan_sweep_loop", _fake_sweep)
+    monkeypatch.setattr(app_main, "run_worker_loop", _fake_worker)
+    monkeypatch.setattr(app_main, "AsyncSessionLocal", _FakeSession)
+    monkeypatch.setattr(app_main, "_recover_orphaned_runs", _noop_recover)
+    monkeypatch.setattr(app_main.settings, "APP_ENV", "production")
+    monkeypatch.setattr(app_main.settings, "RUN_WORKER_ENABLED", False)
+
+    async with app_main.lifespan(app_main.app):
+        await asyncio.sleep(0)
+        assert started == ["sweep"]  # sweep sobe; worker não
+
+    assert cancelled == ["sweep"]
+
+
 async def test_running_run_longa_e_ativa_nao_e_marcada_failed(db_session) -> None:
     """Regressão: o sweep olhava só `created_at` e matava run longa que trabalhava.
 

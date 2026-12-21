@@ -44,14 +44,16 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     async with AsyncSessionLocal() as session:
         await _recover_orphaned_runs(session)
     background_tasks: list[asyncio.Task[None]] = []
+    # O sweep de órfãs NÃO depende de RUN_WORKER_ENABLED: ele cuida de runs
+    # RUNNING interrompidas, enquanto o worker reivindica runs PENDING. Antes o
+    # sweep periódico só subia junto com o worker; desligar o worker (opção
+    # documentada para ambientes que não querem o loop) parava também o sweep —
+    # e uma run interrompida pouco antes do restart ficava RUNNING para sempre,
+    # contradizendo o comportamento documentado de ORPHAN_SWEEP_INTERVAL_SECONDS.
+    background_tasks.append(asyncio.create_task(orphan_sweep_loop()))
     if settings.RUN_WORKER_ENABLED:
         # Rede de segurança: reivindica runs PENDING presas (dispatch perdido).
         background_tasks.append(asyncio.create_task(run_worker_loop()))
-        # ...e repete o sweep de órfãs: a passada única do boot poupa runs
-        # criadas há menos de ORPHANED_RUN_MAX_AGE_SECONDS e elas não voltariam
-        # a ser olhadas nunca (o worker só reivindica PENDING) — ficavam
-        # RUNNING para sempre na API/UI.
-        background_tasks.append(asyncio.create_task(orphan_sweep_loop()))
     try:
         yield
     finally:
