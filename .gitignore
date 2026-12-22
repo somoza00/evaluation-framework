@@ -23,3 +23,11 @@ npm-debug.log*
 .vscode/
 .DS_Store
 *.swp
+
+# Artefatos do `pytest --cov` (o `make test`/CI gravam aqui): sem isto cada
+# gate deixava backend/.coverage (e eventualmente htmlcov/coverage.xml) como
+# arquivo não rastreado e um `git add .` acabava commitando artefato de teste.
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
