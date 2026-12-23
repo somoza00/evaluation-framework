@@ -53,6 +53,23 @@ def _get_redis() -> redis_async.Redis | None:
     return _redis_client
 
 
+async def close_redis() -> None:
+    """Fecha o cliente Redis compartilhado e zera o cache do módulo (shutdown).
+
+    O cliente é lazy e vive num global do módulo. Sem fechá-lo no shutdown o
+    pool de conexões do redis-py só era liberado quando o processo morresse —
+    em qualquer ciclo de vida por app (testes com lifespan, reload do uvicorn)
+    sobrava um pool órfão. Zerar `_redis_initialized` também garante que um
+    próximo ciclo crie um cliente novo em vez de reutilizar um já fechado.
+    Idempotente: sem cliente criado é no-op.
+    """
+    global _redis_client, _redis_initialized
+    client, _redis_client = _redis_client, None
+    _redis_initialized = False
+    if client is not None:
+        await client.aclose()
+
+
 def _client_ip(request: Request) -> str:
     """IP do cliente para fins de rate limit.
 
