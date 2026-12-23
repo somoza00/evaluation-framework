@@ -20,7 +20,7 @@ from app.core.body_limit import MaxBodySizeMiddleware
 from app.core.config import settings
 from app.core.database import AsyncSessionLocal, Base, engine
 from app.core.logging import RequestContextMiddleware, configure_logging
-from app.core.security import rate_limit, require_api_key
+from app.core.security import close_redis, rate_limit, require_api_key
 from app.core.time import utcnow_naive
 from app.models.evaluation import EvaluationResult, EvaluationRun, RunStatus
 from app.services.worker import run_worker_loop
@@ -62,6 +62,13 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         for task in background_tasks:
             with contextlib.suppress(asyncio.CancelledError):
                 await task
+        # Recursos de rede do processo: o cliente Redis do rate limit (lazy,
+        # global em `core/security.py`) e o pool do engine. Sem este fechamento
+        # eles só eram liberados quando o processo morresse — em qualquer ciclo
+        # de vida por app (testes com lifespan, reload do uvicorn) sobrava pool
+        # órfão; e o `aclose()` também evita reutilizar cliente já fechado.
+        await close_redis()
+        await engine.dispose()
 
 
 app = FastAPI(

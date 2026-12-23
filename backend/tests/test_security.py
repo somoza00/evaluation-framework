@@ -322,3 +322,39 @@ async def test_shared_rate_limit_redis_client_has_socket_timeouts(
     assert captured["socket_connect_timeout"] == security_module._REDIS_CONNECT_TIMEOUT_SECONDS
     assert 0 < float(captured["socket_timeout"]) <= 5  # type: ignore[arg-type]
     assert 0 < float(captured["socket_connect_timeout"]) <= 5  # type: ignore[arg-type]
+
+
+async def test_close_redis_closes_client_and_resets_module_state(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`close_redis` fecha o cliente compartilhado e zera as globais do módulo.
+
+    Sem isto o pool do redis-py só era liberado quando o processo morresse e um
+    ciclo de vida seguinte reutilizaria o cliente já fechado
+    (`_redis_initialized` continuava True).
+    """
+    closed: list[bool] = []
+
+    class ClosingRedis:
+        async def aclose(self) -> None:
+            closed.append(True)
+
+    monkeypatch.setattr(security_module, "_redis_client", ClosingRedis())
+    monkeypatch.setattr(security_module, "_redis_initialized", True)
+
+    await security_module.close_redis()
+
+    assert closed == [True]
+    assert security_module._redis_client is None
+    assert security_module._redis_initialized is False
+
+
+async def test_close_redis_is_noop_without_client(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Sem cliente criado (o caso default: REDIS_URL vazio), `close_redis` não falha."""
+    monkeypatch.setattr(security_module, "_redis_client", None)
+    monkeypatch.setattr(security_module, "_redis_initialized", False)
+
+    await security_module.close_redis()
+
+    assert security_module._redis_client is None
+    assert security_module._redis_initialized is False
