@@ -71,3 +71,14 @@ pythonpath = ["."]
 # na hora QUAIS linhas ficaram de fora. Vale tanto no `make test` quanto no job
 # `backend` do CI, que roda o mesmo `pytest`.
 addopts = "-q --cov=app --cov-report=term-missing --cov-fail-under=90"
+
+[tool.coverage.run]
+# `concurrency = ["greenlet"]`: o SQLAlchemy async executa o driver (aiosqlite/
+# asyncpg) dentro de um greenlet (`greenlet_spawn`). Com o tracer padrão das
+# versões < 3.14 (CTracer), o coverage 7.18 não contabiliza as linhas que rodam
+# na troca de greenlet: os MESMOS 173 testes davam 93.7% no 3.14 (sys.monitoring)
+# e ~83% no 3.11-3.13 — o gate de 90% ficava vermelho na CI sem que nenhum teste
+# faltasse (a run do merge da #164 reportou 82.86% no 3.12 com 173 passed).
+# Declarar `greenlet` aqui faz o CTracer tracejar essas linhas (medido local com
+# COVERAGE_CORE=ctrace: 94%, igual ao sysmon).
+concurrency = ["greenlet"]
