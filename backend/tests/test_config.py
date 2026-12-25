@@ -110,3 +110,26 @@ def test_intervalos_de_loop_validos_continuam_aceitos() -> None:
     )
     assert curto.RUN_WORKER_POLL_SECONDS == 0.5
     assert curto.ORPHAN_SWEEP_INTERVAL_SECONDS == 2.5
+
+
+# --- Limites inteiros: 0/negativo não "desliga", quebra ou abre a API ---
+
+
+@pytest.mark.parametrize("campo", ["RATE_LIMIT_PER_MINUTE", "MAX_REQUEST_BODY_BYTES"])
+@pytest.mark.parametrize("valor", [0, -1])
+def test_limite_inteiro_nao_positivo_falha(campo: str, valor: int) -> None:
+    """`RATE_LIMIT_PER_MINUTE=0` deixa a API inteira em 429; `...BODY_BYTES=0`
+    rejeita com 413 todo request com corpo. Os dois falham no boot."""
+    with pytest.raises(ValidationError, match=campo):
+        Settings(**{**_BASE_KWARGS, campo: valor})  # type: ignore[arg-type]
+
+
+def test_limite_inteiro_um_e_o_piso_aceito() -> None:
+    """`1` é o menor valor efetivo (rate limit apertado, corpo mínimo): aceito."""
+    settings = Settings(
+        RATE_LIMIT_PER_MINUTE=1,
+        MAX_REQUEST_BODY_BYTES=1,
+        **_BASE_KWARGS,  # type: ignore[arg-type]
+    )
+    assert settings.RATE_LIMIT_PER_MINUTE == 1
+    assert settings.MAX_REQUEST_BODY_BYTES == 1
