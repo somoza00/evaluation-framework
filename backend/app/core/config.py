@@ -131,6 +131,24 @@ class Settings(BaseSettings):
             )
         return value
 
+    @field_validator("RATE_LIMIT_PER_MINUTE", "MAX_REQUEST_BODY_BYTES")
+    @classmethod
+    def _positive_int_limit(cls, value: int) -> int:
+        """Limites inteiros de proteção precisam ser >= 1.
+
+        `RATE_LIMIT_PER_MINUTE=0` não desliga o rate limit: nos dois limiters
+        a comparação vira `>= 0` / `> 0`, então TODO request leva 429 (a API
+        inteira parece fora do ar) e o operador não vê erro nenhum no boot.
+        `MAX_REQUEST_BODY_BYTES=0` rejeita com 413 qualquer request com corpo.
+        Falhar no boot, apontando a variável, é o mesmo contrato que o
+        myown-llm-gateway e o study-memory-agent já aplicam a estes dois campos.
+        """
+        if value < 1:
+            raise ValueError(
+                "RATE_LIMIT_PER_MINUTE e MAX_REQUEST_BODY_BYTES precisam ser maiores ou iguais a 1"
+            )
+        return value
+
     @model_validator(mode="after")
     def _api_key_required_in_production(self) -> "Settings":
         """Fail-closed: em produção, subir sem API_KEY é um deploy aberto por
