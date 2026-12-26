@@ -203,7 +203,10 @@ async def retry_evaluation(
     Limpa os resultados parciais e volta a run para PENDING antes de reagendar o
     runner — sem isso, reprocessar as mesmas samples violaria a unique constraint
     `(run_id, sample_id)`. 404 se não existir; 409 se a run estiver RUNNING (já há
-    um runner trabalhando nela: um retry duplicaria o trabalho).
+    um runner trabalhando nela: um retry duplicaria o trabalho) e 409 se a run
+    estiver DONE: uma run concluída não tem "resultados parciais" — re-dispará-la
+    apagava as notas já calculadas (destrutivo sem aviso) quando o caminho para
+    reavaliar é criar uma nova avaliação.
     """
     run = await session.get(EvaluationRun, run_id)
     if run is None:
@@ -212,6 +215,14 @@ async def retry_evaluation(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="run em execução; aguarde terminar antes de tentar de novo",
+        )
+    if run.status == RunStatus.DONE:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                "run já concluída: o retry apagaria os resultados dela; "
+                "crie uma nova avaliação para reavaliar"
+            ),
         )
 
     await session.execute(delete(EvaluationResult).where(EvaluationResult.run_id == run_id))

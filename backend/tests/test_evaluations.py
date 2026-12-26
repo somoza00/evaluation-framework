@@ -373,6 +373,38 @@ async def test_retry_404_when_missing(client: AsyncClient, mock_runner: None) ->
     assert resp.status_code == 404
 
 
+async def test_retry_409_when_done_keeps_results(
+    client: AsyncClient, db_session, mock_runner: None
+) -> None:
+    """Run DONE não é re-disparada: o retry apagaria as notas já calculadas (409)."""
+    ds = (await client.post("/v1/datasets", json={"name": "ds"})).json()["id"]
+    sid = (
+        await client.post(
+            f"/v1/datasets/{ds}/samples", json=[{"input": "q", "expected_output": "a"}]
+        )
+    ).json()["ids"][0]
+    rid = uuid.uuid4()
+    db_session.add(
+        EvaluationRun(
+            id=rid, dataset_id=uuid.UUID(ds), model="m",
+            judge_type=JudgeType.DETERMINISTIC, status=RunStatus.DONE,
+            finished_at=datetime(2026, 1, 1, tzinfo=UTC),
+        )
+    )
+    db_session.add(
+        EvaluationResult(
+            run_id=rid, sample_id=uuid.UUID(sid), actual_output="x", score_overall=0.9
+        )
+    )
+    await db_session.commit()
+
+    resp = await client.post(f"/v1/evaluations/{rid}/retry")
+    assert resp.status_code == 409
+    # O resultado da run concluída continua lá e a run segue DONE.
+    assert (await client.get(f"/v1/evaluations/{rid}")).json()["status"] == "done"
+    assert (await client.get(f"/v1/results/{rid}")).json()["total"] == 1
+
+
 async def test_list_evaluations_filters_by_judge_type(
     client: AsyncClient, db_session, mock_runner: None
 ) -> None:
