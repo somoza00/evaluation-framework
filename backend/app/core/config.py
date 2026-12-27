@@ -149,6 +149,28 @@ class Settings(BaseSettings):
             )
         return value
 
+    @field_validator("RUN_CONCURRENCY", "ORPHANED_RUN_MAX_AGE_SECONDS", "RUN_WORKER_MIN_AGE_SECONDS")
+    @classmethod
+    def _positive_worker_int(cls, value: int) -> int:
+        """Parâmetros inteiros do runner/worker precisam ser >= 1.
+
+        `ORPHANED_RUN_MAX_AGE_SECONDS=0` (ou negativo) faz o sweep de órfãs
+        marcar como FAILED toda run RUNNING — inclusive uma que acabou de
+        começar, inclusive a run ativa de outra instância num deploy rolling;
+        `RUN_WORKER_MIN_AGE_SECONDS=0` remove a janela que evita a corrida
+        entre o worker e o `BackgroundTasks` do request (dois runners para a
+        mesma run, que estoura a unique `(run_id, sample_id)`); e
+        `RUN_CONCURRENCY=0` era clampado em silêncio para 1 no runner, longe
+        do valor que o operador configurou. Falhar no boot, apontando a
+        variável, é o mesmo contrato dos intervalos e limites acima.
+        """
+        if value < 1:
+            raise ValueError(
+                "RUN_CONCURRENCY, ORPHANED_RUN_MAX_AGE_SECONDS e "
+                "RUN_WORKER_MIN_AGE_SECONDS precisam ser maiores ou iguais a 1"
+            )
+        return value
+
     @model_validator(mode="after")
     def _api_key_required_in_production(self) -> "Settings":
         """Fail-closed: em produção, subir sem API_KEY é um deploy aberto por

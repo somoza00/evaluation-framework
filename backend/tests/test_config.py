@@ -133,3 +133,31 @@ def test_limite_inteiro_um_e_o_piso_aceito() -> None:
     )
     assert settings.RATE_LIMIT_PER_MINUTE == 1
     assert settings.MAX_REQUEST_BODY_BYTES == 1
+
+
+# --- Runner/worker: 0/negativo desarma a proteção em silêncio ---
+
+
+@pytest.mark.parametrize(
+    "campo",
+    ["RUN_CONCURRENCY", "ORPHANED_RUN_MAX_AGE_SECONDS", "RUN_WORKER_MIN_AGE_SECONDS"],
+)
+@pytest.mark.parametrize("valor", [0, -1])
+def test_parametro_de_runner_nao_positivo_falha(campo: str, valor: int) -> None:
+    """`ORPHANED_RUN_MAX_AGE_SECONDS=0` marca toda run RUNNING como FAILED;
+    `RUN_WORKER_MIN_AGE_SECONDS=0` abre corrida com o BackgroundTasks; e
+    `RUN_CONCURRENCY=0` era clampado para 1 sem avisar. Todos falham no boot."""
+    with pytest.raises(ValidationError, match=campo):
+        Settings(**{**_BASE_KWARGS, campo: valor})  # type: ignore[arg-type]
+
+
+def test_parametro_de_runner_um_e_o_piso_aceito() -> None:
+    settings = Settings(
+        RUN_CONCURRENCY=1,
+        ORPHANED_RUN_MAX_AGE_SECONDS=1,
+        RUN_WORKER_MIN_AGE_SECONDS=1,
+        **_BASE_KWARGS,  # type: ignore[arg-type]
+    )
+    assert settings.RUN_CONCURRENCY == 1
+    assert settings.ORPHANED_RUN_MAX_AGE_SECONDS == 1
+    assert settings.RUN_WORKER_MIN_AGE_SECONDS == 1
