@@ -8,6 +8,7 @@ import json
 import logging
 import sys
 import time
+import traceback
 import uuid
 from collections.abc import Awaitable, Callable
 from contextvars import ContextVar
@@ -17,9 +18,54 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import Response
 
+from app.core.config import settings
+
 request_id_var: ContextVar[str] = ContextVar("request_id", default="-")
 
 access_logger = logging.getLogger("app.access")
+
+
+class SecretRedactionFilter(logging.Filter):
+    """Redige valores conhecidos de credencial (mensagem e traceback).
+
+    O eval fala com o gateway usando `GATEWAY_API_KEY`/`JUDGE_API_KEY` e
+    protege a própria API com `API_KEY`. Um erro de biblioteca (httpx, SDK)
+    pode ecoar essas chaves no texto da exceção; sem redação a linha JSON — e
+    o traceback de `logger.exception` — sairia com o segredo inteiro no log.
+    """
+
+    def __init__(self, secrets: list[str]) -> None:
+        super().__init__()
+        self._secrets = [secret for secret in secrets if secret]
+
+    def _redact(self, text: str) -> str:
+        for secret in self._secrets:
+            text = text.replace(secret, "***")
+        return text
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        msg = record.getMessage()
+        if any(secret in msg for secret in self._secrets):
+            record.msg = self._redact(msg)
+            record.args = ()
+        # O traceback também pode carregar o segredo: formatamos aqui,
+        # redigimos e desligamos `exc_info` para o formatter usar o
+        # `exc_text` já sanitizado (mesmo mecanismo do study-memory-agent).
+        if record.exc_info:
+            record.exc_text = self._redact(
+                "".join(traceback.format_exception(*record.exc_info))
+            )
+            record.exc_info = None
+        elif record.exc_text:
+            record.exc_text = self._redact(record.exc_text)
+        return True
+
+
+def _known_secrets() -> list[str]:
+    """Credenciais configuradas no Settings que precisam sair redigidas do log."""
+    candidates = [settings.API_KEY, settings.GATEWAY_API_KEY, settings.JUDGE_API_KEY]
+    # Deduplica preservando a ordem; descarta vazios.
+    return list(dict.fromkeys(secret for secret in candidates if secret))
 
 
 class _JsonFormatter(logging.Formatter):
@@ -37,6 +83,8 @@ class _JsonFormatter(logging.Formatter):
             payload.update(extra_fields)
         if record.exc_info:
             payload["exc_info"] = self.formatException(record.exc_info)
+        elif record.exc_text:
+            payload["exc_info"] = record.exc_text
         return json.dumps(payload, ensure_ascii=False, default=str)
 
 
@@ -44,6 +92,7 @@ def configure_logging() -> None:
     """Configura o root logger para emitir JSON estruturado em stdout."""
     handler = logging.StreamHandler(sys.stdout)
     handler.setFormatter(_JsonFormatter())
+    handler.addFilter(SecretRedactionFilter(_known_secrets()))
     root = logging.getLogger()
     root.handlers = [handler]
     root.setLevel(logging.INFO)
