@@ -19,9 +19,9 @@ evaluation-framework/
 ├── backend/            # FastAPI + SQLAlchemy async + Alembic
 │   ├── app/
 │   │   ├── api/v1/     # routers: datasets, evaluations, results
-│   │   ├── core/       # config (pydantic-settings) + database
+│   │   ├── core/       # config (pydantic-settings), database, logging, security, body_limit
 │   │   ├── models/     # Dataset, Sample, EvaluationRun, EvaluationResult, enums
-│   │   ├── services/   # judge_deterministic, judge_llm, runner
+│   │   ├── services/   # judge_deterministic, judge_llm, http_retry, runner, worker, metrics
 │   │   └── main.py     # entrypoint FastAPI
 │   ├── migrations/     # Alembic (env.py async)
 │   └── tests/
@@ -163,7 +163,8 @@ não alteram o comportamento em tempo de execução.
 - [x] Processamento de samples concorrente (`RUN_CONCURRENCY`) + isolamento
       de falha por sample (uma sample com erro não derruba a run inteira)
 - [x] Commit por sample (não mais um único commit no fim da run)
-- [x] Recovery de runs presas em `RUNNING` num restart (sweep no startup)
+- [x] Recovery de runs presas em `RUNNING` (sweep no boot + periódico a cada
+      `ORPHAN_SWEEP_INTERVAL_SECONDS`; roda mesmo com `RUN_WORKER_ENABLED=false`)
 - [x] `/health` verifica o banco (sem vazar detalhe de exceção em produção);
       healthcheck do backend no compose
 - [x] Paginação em `GET /datasets` e `GET /evaluations`
