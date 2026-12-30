@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import sys
+import uuid
 
 from app.core import logging as app_logging
 from app.core.logging import SecretRedactionFilter, _JsonFormatter
@@ -104,3 +105,32 @@ def test_known_secrets_skips_unset_judge_key(monkeypatch) -> None:
     monkeypatch.setattr(app_logging.settings, "JUDGE_API_KEY", None)
 
     assert app_logging._known_secrets() == ["gw-key-2"]
+
+
+# --- X-Request-ID: o header vem do cliente e vai para log e resposta ---
+
+
+async def test_request_id_header_is_echoed_when_valid(client) -> None:
+    """Id utilizável do cliente é preservado (correlação ponta a ponta)."""
+    resp = await client.get("/metrics", headers={"X-Request-ID": "req-abc_123:test"})
+    assert resp.status_code == 200
+    assert resp.headers["X-Request-ID"] == "req-abc_123:test"
+
+
+async def test_oversized_request_id_is_replaced_by_a_generated_one(client) -> None:
+    """Id gigante (KB de header) não vira mensagem de log nem header de resposta."""
+    resp = await client.get("/metrics", headers={"X-Request-ID": "x" * 400})
+    assert resp.status_code == 200
+    returned = resp.headers["X-Request-ID"]
+    assert returned != "x" * 400
+    uuid.UUID(returned)
+
+
+async def test_request_id_with_forbidden_chars_is_replaced(client) -> None:
+    """Espaço/`;`/caractere fora do alfabeto: gera um id novo em vez de ecoar."""
+    for raw in ("abc def; drop", "id#1", "a" * 129):
+        resp = await client.get("/metrics", headers={"X-Request-ID": raw})
+        assert resp.status_code == 200
+        returned = resp.headers["X-Request-ID"]
+        assert returned != raw
+        uuid.UUID(returned)

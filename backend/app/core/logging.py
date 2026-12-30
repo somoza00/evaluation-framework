@@ -6,6 +6,7 @@ correlacionar linhas de um mesmo request ou medir latência a partir dos logs.
 
 import json
 import logging
+import re
 import sys
 import time
 import traceback
@@ -21,6 +22,27 @@ from starlette.responses import Response
 from app.core.config import settings
 
 request_id_var: ContextVar[str] = ContextVar("request_id", default="-")
+
+# O `X-Request-ID` vem do cliente e vai para toda linha de log do request, para o
+# header de resposta e para o `extra_fields`/JSON. Aceito como veio, um valor
+# livre (dezenas de KB, espaço, `;`, caractere de controle) infla cada log
+# daquela requisição e suja o campo; o mesmo teto/alfabeto já é usado no
+# myown-llm-gateway e no study-memory-agent (`_safe_request_id`), onde o valor
+# fora do padrão é simplesmente substituído por um id novo.
+_MAX_REQUEST_ID_LENGTH = 128
+_REQUEST_ID_RE = re.compile(rf"^[A-Za-z0-9._:@+/-]{{1,{_MAX_REQUEST_ID_LENGTH}}}$")
+
+
+def _safe_request_id(raw: str | None) -> str:
+    """Devolve o `X-Request-ID` do cliente se for utilizável; senão gera um novo.
+
+    "Utilizável" = até 128 caracteres de `[A-Za-z0-9._:@+/-]` (o alfabeto que ids
+    de correlação — UUID, W3C traceparent curto, hash — de fato usam).
+    """
+    if raw is not None and _REQUEST_ID_RE.fullmatch(raw):
+        return raw
+    return str(uuid.uuid4())
+
 
 access_logger = logging.getLogger("app.access")
 
@@ -106,7 +128,7 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
         request: Request,
         call_next: Callable[[Request], Awaitable[Response]],
     ) -> Response:
-        request_id = request.headers.get("x-request-id") or str(uuid.uuid4())
+        request_id = _safe_request_id(request.headers.get("x-request-id"))
         token = request_id_var.set(request_id)
         start = time.monotonic()
         try:
