@@ -105,6 +105,50 @@ class Settings(BaseSettings):
         uma chave literal de string vazia (que bloquearia toda a API)."""
         return value or None
 
+    @field_validator("REDIS_URL", mode="before")
+    @classmethod
+    def _blank_redis_url_means_disabled(cls, value: Any) -> Any:
+        """`REDIS_URL=` (vazio, como no `.env.example`) = sem limiter compartilhado.
+
+        Sem isto, o `.env` copiado do exemplo deixava a string vazia, que já é
+        falsy para o `_get_redis`, mas um valor só de espaços ligava o cliente
+        com uma URL sem sentido. `strip` e vazio -> `None` mantêm o contrato
+        "vazio = desligado".
+        """
+        if isinstance(value, str):
+            stripped = value.strip()
+            return stripped or None
+        return value
+
+    @field_validator("REDIS_URL")
+    @classmethod
+    def _redis_url_tem_esquema_valido(cls, value: str | None) -> str | None:
+        """`REDIS_URL` precisa de um esquema que o redis-py aceite.
+
+        O cliente do rate limit compartilhado nasce no PRIMEIRO request
+        (`core/security.py::_get_redis`), onde só `RedisError` é capturado —
+        `redis_async.from_url("localhost:6379")` levanta `ValueError` ("Redis URL
+        must specify one of the following schemes: redis://, rediss://, unix://")
+        e a exceção subia crua de uma dependência aplicada a TODOS os routers
+        `/v1`: um `REDIS_URL` digitado sem o `redis://` virava **500 em toda
+        requisição** da API, sem nenhum erro no boot. O myown-llm-gateway irmão
+        monta o pool no import e falha na subida com a mesma URL; aqui o
+        equivalente é falhar no boot, apontando a variável.
+
+        O scheme é comparado em minúsculas e sem espaço nas pontas (o `strip` do
+        validador anterior): `redis://host:6379/0`, `rediss://...` e `unix://...`
+        seguem válidos, com ou sem senha embutida.
+        """
+        if value is None:
+            return None
+        scheme = value.split("://", 1)[0].lower() if "://" in value else ""
+        if scheme not in {"redis", "rediss", "unix"}:
+            raise ValueError(
+                "REDIS_URL precisa de um esquema aceito pelo redis-py "
+                "(redis://, rediss:// ou unix://) — ex.: redis://redis:6379/0"
+            )
+        return value
+
     @field_validator("ORPHAN_SWEEP_INTERVAL_SECONDS", "RUN_WORKER_POLL_SECONDS")
     @classmethod
     def _positive_loop_interval(cls, value: float) -> float:

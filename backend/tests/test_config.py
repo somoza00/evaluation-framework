@@ -161,3 +161,50 @@ def test_parametro_de_runner_um_e_o_piso_aceito() -> None:
     assert settings.RUN_CONCURRENCY == 1
     assert settings.ORPHANED_RUN_MAX_AGE_SECONDS == 1
     assert settings.RUN_WORKER_MIN_AGE_SECONDS == 1
+
+
+# --- REDIS_URL: vazio = limiter em memória; esquema inválido falha no boot ---
+
+
+def test_redis_url_vazio_vira_none(monkeypatch: pytest.MonkeyPatch) -> None:
+    """`REDIS_URL=` (ou só espaços) = limiter compartilhado desligado, sem erro."""
+    monkeypatch.setenv("REDIS_URL", "   ")
+
+    settings = Settings(**_BASE_KWARGS)  # type: ignore[arg-type]
+
+    assert settings.REDIS_URL is None
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "redis://localhost:6379/0",
+        "rediss://user:pw@redis.example.com:6380/1",
+        "unix:///tmp/redis.sock",
+        "  redis://localhost:6379/0  ",
+    ],
+)
+def test_redis_url_com_esquema_valido_e_aceita(url: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """URLs que o redis-py aceita continuam passando (com `strip` nas pontas)."""
+    monkeypatch.setenv("REDIS_URL", url)
+
+    settings = Settings(**_BASE_KWARGS)  # type: ignore[arg-type]
+
+    assert settings.REDIS_URL == url.strip()
+
+
+@pytest.mark.parametrize("url", ["localhost:6379", "redis:6379", "http://redis:6379/0"])
+def test_redis_url_sem_esquema_valido_falha_no_boot(
+    url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`REDIS_URL` sem `redis://` derrubava TODA rota /v1 com 500.
+
+    `_get_redis` (core/security.py) chama `redis_async.from_url` no PRIMEIRO
+    request; a URL sem esquema levanta `ValueError`, que não é `RedisError` e
+    escapava de uma dependência aplicada a todos os routers `/v1`. Falhar no
+    boot aponta a variável em vez de servir 500 para tudo.
+    """
+    monkeypatch.setenv("REDIS_URL", url)
+
+    with pytest.raises(ValidationError, match="REDIS_URL"):
+        Settings(**_BASE_KWARGS)  # type: ignore[arg-type]
