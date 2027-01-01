@@ -1,12 +1,13 @@
 """Testes dos endpoints de evaluations (runner mockado, sem HTTP real)."""
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from httpx import AsyncClient
 
 import app.api.v1.evaluations as evaluations_module
+from app.core.time import utcnow_naive
 from app.models.evaluation import EvaluationResult, EvaluationRun, JudgeType, RunStatus
 
 
@@ -348,6 +349,40 @@ async def test_retry_resets_run_clears_results_and_redispatches(
 
     assert (await client.get(f"/v1/evaluations/{rid}")).json()["status"] == "pending"
     assert (await client.get(f"/v1/results/{rid}")).json()["total"] == 0
+
+
+async def test_retry_does_not_hand_the_run_to_the_worker(
+    client: AsyncClient, db_session, mock_runner: None
+) -> None:
+    """Run re-enfileirada pelo retry não é reivindicada pelo worker no mesmo instante.
+
+    `created_at` é o relógio que o worker durável usa (`RUN_WORKER_MIN_AGE_SECONDS`)
+    para não competir com o `BackgroundTasks` do request. Uma run FAILED antiga
+    voltava a PENDING com o `created_at` antigo e ficava elegível na hora — dois
+    runners na mesma run (chamadas duplicadas ao modelo/judge + conflito na
+    unique `(run_id, sample_id)`).
+    """
+    from app.services.worker import claim_next_pending
+
+    ds = (await client.post("/v1/datasets", json={"name": "ds"})).json()["id"]
+    rid = uuid.uuid4()
+    db_session.add(
+        EvaluationRun(
+            id=rid, dataset_id=uuid.UUID(ds), model="m",
+            judge_type=JudgeType.DETERMINISTIC, status=RunStatus.FAILED,
+            # Falhou há 10 minutos: sem o retry atualizar `created_at`, a run
+            # estaria "velha" o bastante para o worker.
+            created_at=utcnow_naive() - timedelta(minutes=10),
+        )
+    )
+    await db_session.commit()
+
+    resp = await client.post(f"/v1/evaluations/{rid}/retry")
+    assert resp.status_code == 202, resp.text
+    assert resp.json()["status"] == "pending"
+
+    # Com a janela de 30s do worker, a run recém-enfileirada não é dele.
+    assert await claim_next_pending(db_session, min_age_seconds=30) is None
 
 
 async def test_retry_409_when_running(

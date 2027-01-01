@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.database import AsyncSessionLocal, get_session
+from app.core.time import utcnow_naive
 from app.models.dataset import Dataset, Sample
 from app.models.evaluation import (
     EvaluationResult,
@@ -232,6 +233,14 @@ async def retry_evaluation(
     # limpar, uma run re-enfileirada (e ainda PENDING) apareceria na API com o
     # erro da tentativa antiga.
     run.failure_reason = None
+    # Re-enfileirar AGORA: `created_at` é o relógio que o worker durável usa
+    # para a janela de `RUN_WORKER_MIN_AGE_SECONDS`. Sem isto, uma run que
+    # falhou há mais de `min_age` segundos voltava a PENDING com o `created_at`
+    # antigo e ficava elegível ao worker no MESMO instante em que o
+    # `BackgroundTasks` começa a rodá-la — dois runners na mesma run (cada
+    # sample chamada duas vezes no modelo/judge, e conflito na unique
+    # `(run_id, sample_id)`, que derruba a run para FAILED).
+    run.created_at = utcnow_naive()
     await session.commit()
     await session.refresh(run)
 
