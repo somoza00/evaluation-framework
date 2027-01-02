@@ -19,10 +19,11 @@ evaluation-framework/
 ├── backend/            # FastAPI + SQLAlchemy async + Alembic
 │   ├── app/
 │   │   ├── api/v1/     # routers: datasets, evaluations, results
-│   │   ├── core/       # config (pydantic-settings), database, logging, security, body_limit
+│   │   ├── core/       # config (pydantic-settings), database, logging, security, body_limit, time
 │   │   ├── models/     # Dataset, Sample, EvaluationRun, EvaluationResult, enums
 │   │   ├── services/   # judge_deterministic, judge_llm, http_retry, runner, worker, metrics
-│   │   └── main.py     # entrypoint FastAPI
+│   │   └── main.py     # entrypoint FastAPI (routers /v1, /health, /metrics, sweeps)
+│   ├── entrypoint.sh   # alembic upgrade head (com retry) + uvicorn na 8001
 │   ├── migrations/     # Alembic (env.py async)
 │   └── tests/
 ├── frontend/           # React 19 + Vite + TS
@@ -30,7 +31,8 @@ evaluation-framework/
 │       ├── components/ # DatasetUpload, RunEvaluation, ResultsTable, ModelComparison
 │       └── pages/      # Datasets, Evaluations, Results
 ├── docker-compose.yml  # db (5434), backend (8001), frontend (5174)
-└── .github/workflows/  # CI: ruff + mypy + pytest / tsc + vite build
+└── .github/workflows/  # ci.yml: ruff + mypy + pytest / tsc + vite build / audit / migrations / docker-build
+                        # cd.yml: deploy (Cloud Run + Cloudflare Pages) após CI verde na main — ver "Deploy (CD)"
 ```
 
 ## Como rodar
@@ -141,6 +143,51 @@ frontend), **healthchecks** de backend (`/health` checando banco) e frontend
 docker/docker-compose/actions), **`Makefile`** (config/venv/lint/test/frontend-build) e
 normalização LF (`.gitattributes`). Referência às mudanças de configuração —
 não alteram o comportamento em tempo de execução.
+
+## Deploy (CD)
+
+`.github/workflows/cd.yml` dispara **depois que a workflow `CI` termina com
+sucesso na `main`** (`workflow_run`, `branches: [main]`), com `concurrency:
+cd-main` e `cancel-in-progress: false` (um deploy por vez; um deploy em
+andamento não é cancelado). O checkout usa o `head_sha` do run da CI.
+
+Há três jobs:
+
+1. `preflight` — confere se as credenciais/configurações abaixo existem. Se
+   faltar alguma, o deploy é **pulado com aviso** (annotation + summary), em vez
+   de deixar o CD vermelho em todo merge.
+2. `deploy-backend` — `google-github-actions/auth` (Workload Identity
+   Federation, sem chave JSON) + `deploy-cloudrun` do service
+   `eval-framework-backend`, a partir do `backend/Dockerfile` (`source: ./backend`),
+   com `--port=8001 --allow-unauthenticated --no-cpu-throttling
+   --max-instances=4`, `APP_ENV=production`, `GATEWAY_URL`, `JUDGE_MODEL`,
+   `CORS_ORIGINS` (de `CORS_ORIGINS_PROD`) e os segredos do Secret Manager
+   abaixo. Depois faz um **smoke test** em `GET <url>/health` (repete por ~150 s
+   para cobrir o cold start do banco): se não responder 200, o deploy falha
+   antes de o frontend subir.
+3. `deploy-frontend` — só roda se `deploy-backend` teve sucesso; `npm ci` +
+   `npm run build` com `VITE_API_BASE_URL` = URL do Cloud Run e `VITE_API_KEY` =
+   `PROD_API_KEY` (a chave fica no bundle — ver "Threat model" acima) e publica em
+   **Cloudflare Pages** (`wrangler pages deploy dist`).
+
+Configuração necessária (Settings → Secrets and variables → Actions):
+
+| Nome | Tipo | Usado em |
+|---|---|---|
+| `GCP_WORKLOAD_IDP_PROVIDER` | secret | `auth` (WIF) |
+| `GCP_SERVICE_ACCOUNT_EMAIL` | secret | `auth` (service account) |
+| `PROD_API_KEY` | secret | `VITE_API_KEY` do build do frontend |
+| `CLOUDFLARE_API_TOKEN` | secret | `wrangler pages deploy` |
+| `GCP_REGION` | variable | `deploy-cloudrun` |
+| `GATEWAY_URL` | variable | env do backend (`GATEWAY_URL`) |
+| `JUDGE_MODEL` | variable | env do backend (`JUDGE_MODEL`) |
+| `CORS_ORIGINS_PROD` | variable | env do backend (`CORS_ORIGINS`) |
+| `CLOUDFLARE_ACCOUNT_ID` | variable | `wrangler pages deploy` |
+| `CLOUDFLARE_PROJECT_NAME` | variable | `wrangler pages deploy` (`--project-name`) |
+
+No GCP Secret Manager (versão `latest`, lidos pelo `deploy-cloudrun`):
+`database-url` → `DATABASE_URL`; `gateway-api-key` → `GATEWAY_API_KEY`;
+`api-key` → `API_KEY`.
 
 ## Checklist de produção
 
